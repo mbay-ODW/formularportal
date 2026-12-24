@@ -90,6 +90,8 @@ services:
       OIDC_INTROSPECTION_URL: https://${FP_MCP_HOST}/api/oidc/introspection
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-formularportal-mcp}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      # Optional: weitere Clients, deren Tokens angenommen werden (ersetzt den Standard).
+      # OIDC_ALLOWED_CLIENT_IDS: ${OIDC_ALLOWED_CLIENT_IDS:-}
     networks: [intern, traefik]
     mem_limit: 256m
     labels:

@@ -33,15 +33,18 @@ class Api:
         self.calls.append(request)
         if str(request.url) == INTROSPECT:
             form = dict(p.split("=") for p in request.content.decode().split("&"))
-            return httpx.Response(200, json={"active": form.get("token") == "oidc-gut"})
+            return httpx.Response(200, json={"active": form.get("token") == "oidc-gut", "client_id": "cid"})
         return self.routes.get((request.method, request.url.path),
                                httpx.Response(404, text="nicht gefunden"))
 
 
 @pytest.fixture(scope="module")
 def client():
-    with TestClient(srv.app, raise_server_exceptions=False) as c:
-        yield c
+    # Der Start verlangt eine konfigurierte Authentifizierung.
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(srv, "MCP_API_KEY", KEY)
+        with TestClient(srv.app, raise_server_exceptions=False) as c:
+            yield c
 
 
 @pytest.fixture(autouse=True)
@@ -59,6 +62,7 @@ def api(monkeypatch):
     monkeypatch.setattr(srv, "OIDC_INTROSPECTION_URL", INTROSPECT)
     monkeypatch.setattr(srv, "OIDC_CLIENT_ID", "cid")
     monkeypatch.setattr(srv, "OIDC_CLIENT_SECRET", "csecret")
+    monkeypatch.setattr(srv, "OIDC_ALLOWED_CLIENTS", frozenset({"cid"}))
     return mock
 
 
