@@ -98,6 +98,12 @@ werden per Portainer-API direkt aus dem Git-Repo gebaut.
 - **claude.ai-Connector:** URL `https://<FP_MCP_HOST>/mcp`; der Login läuft über Authelia (OIDC,
   siehe `deploy/`).
 
+Ein OIDC-Token gilt nur, wenn die Introspection es als aktiv meldet **und** es für den eigenen
+Client (`OIDC_CLIENT_ID`) ausgestellt wurde; Tokens anderer Clients und Refresh-Tokens werden mit
+401 abgelehnt. Weitere Clients lassen sich über `OIDC_ALLOWED_CLIENT_IDS` (kommagetrennt, ersetzt
+den Standard) zulassen, dazu die Zeile in der Compose-Datei einkommentieren. Ohne `MCP_API_KEY` und
+ohne vollständige OIDC-Angaben startet der MCP-Server nicht (auch beim lokalen Docker-Start).
+
 Typischer Agenten-Ablauf: `hero_projekte_suchen` → `vorgang_anlegen(hero_project_id, paket)` →
 `formular_schema` → `formular_ausfuellen` → `formular_lesen` (offene Pflichtfelder) →
 `kundenlink` bzw. `link_per_mail_senden` für Unterschriften → `hero_pdf_hochladen`.

@@ -13,6 +13,7 @@ import base64
 import contextlib
 import hmac
 import json
+import logging
 import os
 from typing import Any
 
@@ -23,12 +24,19 @@ from mcp.server import Server, ServerRequestContext
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.shared.exceptions import MCPError
 
+from .oidc_guard import allowed_client_ids, check_introspection, looks_like_non_access_token
+
+log = logging.getLogger(__name__)
+
 API_URL = os.environ.get("FP_API_URL", "http://backend:8000").rstrip("/")
 INTERNAL_API_KEY = os.environ.get("FP_INTERNAL_API_KEY", "")
 MCP_API_KEY = os.environ.get("MCP_API_KEY", "")
 OIDC_INTROSPECTION_URL = os.environ.get("OIDC_INTROSPECTION_URL", "")
 OIDC_CLIENT_ID = os.environ.get("OIDC_CLIENT_ID", "")
 OIDC_CLIENT_SECRET = os.environ.get("OIDC_CLIENT_SECRET", "")
+# Nur Tokens dieser Clients werden angenommen (Standard: der eigene Client).
+OIDC_ALLOWED_CLIENTS = allowed_client_ids(OIDC_CLIENT_ID,
+                                          os.environ.get("OIDC_ALLOWED_CLIENT_IDS", ""))
 
 SERVER_INFO = {"name": "formularportal-mcp", "version": "1.0.0"}
 INSTRUCTIONS = (
@@ -49,15 +57,26 @@ INSTRUCTIONS = (
 async def _introspect(token: str) -> bool:
     if not (OIDC_INTROSPECTION_URL and OIDC_CLIENT_ID and OIDC_CLIENT_SECRET and token):
         return False
+    if looks_like_non_access_token(token):
+        log.warning("Token abgelehnt: not an access token")
+        return False
     basic = base64.b64encode(f"{OIDC_CLIENT_ID}:{OIDC_CLIENT_SECRET}".encode()).decode()
     try:
         async with httpx.AsyncClient(timeout=10) as c:
-            r = await c.post(OIDC_INTROSPECTION_URL, data={"token": token},
+            r = await c.post(OIDC_INTROSPECTION_URL,
+                             data={"token": token, "token_type_hint": "access_token"},
                              headers={"Authorization": f"Basic {basic}",
                                       "Accept": "application/json"})
-        return r.status_code == 200 and r.json().get("active") is True
-    except Exception:  # noqa: BLE001
+        if r.status_code != 200:
+            log.warning("Token abgelehnt: introspection HTTP %s", r.status_code)
+            return False
+        ok, reason = check_introspection(r.json(), OIDC_ALLOWED_CLIENTS)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Token abgelehnt: introspection failed (%s)", type(e).__name__)
         return False
+    if not ok:
+        log.warning("Token abgelehnt: %s", reason)
+    return ok
 
 
 async def check_auth(request: Request) -> None:
@@ -428,6 +447,9 @@ session_manager = StreamableHTTPSessionManager(app=server, stateless=True, json_
 
 @contextlib.asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    if not (MCP_API_KEY or (OIDC_INTROSPECTION_URL and OIDC_CLIENT_ID and OIDC_CLIENT_SECRET)):
+        raise RuntimeError("Keine Authentifizierung konfiguriert: MCP_API_KEY oder "
+                           "OIDC_INTROSPECTION_URL, OIDC_CLIENT_ID und OIDC_CLIENT_SECRET setzen.")
     async with session_manager.run():
         yield
 
